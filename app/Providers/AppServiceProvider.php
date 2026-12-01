@@ -49,6 +49,16 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('storefront', fn (Request $request) => Limit::perMinute(120)
             ->by($request->user()?->getAuthIdentifier() ?: $request->ip()));
 
+        // Registro de cuentas: 5 por minuto e IP (anti creación masiva).
+        RateLimiter::for('register', fn (Request $request) => Limit::perMinute(5)->by($request->ip()));
+
+        // Formulario de contacto: 3 por minuto e IP (anti spam).
+        RateLimiter::for('contact', fn (Request $request) => Limit::perMinute(3)->by($request->ip()));
+
+        // Webhooks de pasarela/afiliación: generoso (los reintentos de Stripe
+        // llegan en ráfagas) pero acotado por IP frente a abuso.
+        RateLimiter::for('webhooks', fn (Request $request) => Limit::perMinute(120)->by($request->ip()));
+
         // En producción forzamos esquema HTTPS para todos los URL generados
         // (assets, enlaces de email, redirects). Evita mezcla HTTP/HTTPS
         // cuando el TLS se termina en un balanceador/CDN.

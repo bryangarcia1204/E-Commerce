@@ -45,19 +45,14 @@ class StripeWebhookController extends Controller
             return response()->json(['status' => 'ignored']);
         }
 
-        // Localizamos el pedido por la transacción registrada en checkout.
-        // external_refs es JSON: filtramos por LIKE y confirmamos en PHP
-        // para evitar falsos positivos.
-        $order = Order::query()
-            ->whereNotNull('external_refs')
-            ->where('external_refs', 'like', '%' . $intentId . '%')
-            ->get()
-            ->first(fn (Order $o) => data_get($o->external_refs, 'payment.transaction_id') === $intentId);
+        // Localizamos el pedido por la transacción registrada en checkout
+        // (columna indexada payment_intent_id: búsqueda O(log n)).
+        $order = Order::where('payment_intent_id', $intentId)->first();
 
         if (! $order) {
             Log::info('Stripe webhook: pedido no encontrado para el intent', [
                 'intent' => $intentId,
-                'event'  => $event,
+                'event' => $event,
             ]);
 
             // 200 para que Stripe no reintente eternamente.
@@ -69,11 +64,11 @@ class StripeWebhookController extends Controller
                 if ($order->payment_status !== Order::PAYMENT_PAID) {
                     $order->update([
                         'payment_status' => Order::PAYMENT_PAID,
-                        'external_refs'  => array_merge((array) $order->external_refs, [
+                        'external_refs' => array_merge((array) $order->external_refs, [
                             'payment' => [
-                                'gateway'        => $this->payments->gateway()->name(),
+                                'gateway' => $this->payments->gateway()->name(),
                                 'transaction_id' => $intentId,
-                                'paid_at'        => now()->toIso8601String(),
+                                'paid_at' => now()->toIso8601String(),
                             ],
                         ]),
                     ]);
@@ -81,8 +76,8 @@ class StripeWebhookController extends Controller
                     $this->settlements->settleReceivable($order, $intentId);
 
                     Log::info('Stripe webhook: pedido marcado como pagado', [
-                        'order'   => $order->number,
-                        'intent'  => $intentId,
+                        'order' => $order->number,
+                        'intent' => $intentId,
                     ]);
                 }
                 break;
@@ -92,7 +87,7 @@ class StripeWebhookController extends Controller
                     $order->update(['payment_status' => Order::PAYMENT_FAILED]);
 
                     Log::warning('Stripe webhook: pago fallido', [
-                        'order'  => $order->number,
+                        'order' => $order->number,
                         'intent' => $intentId,
                     ]);
                 }

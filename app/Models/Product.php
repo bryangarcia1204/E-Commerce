@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Affiliate\AffiliateNetworkManager;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -24,15 +25,15 @@ class Product extends Model
     ];
 
     protected $casts = [
-        'price'           => 'decimal:2',
-        'discount_price'  => 'decimal:2',
-        'cost_price'      => 'decimal:2',
+        'price' => 'decimal:2',
+        'discount_price' => 'decimal:2',
+        'cost_price' => 'decimal:2',
         'commission_rate' => 'decimal:2',
-        'stock'           => 'integer',
-        'is_active'       => 'boolean',
-        'is_featured'     => 'boolean',
+        'stock' => 'integer',
+        'is_active' => 'boolean',
+        'is_featured' => 'boolean',
         'is_dropshipping' => 'boolean',
-        'deleted_at'      => 'datetime',
+        'deleted_at' => 'datetime',
     ];
 
     public function category(): BelongsTo
@@ -72,7 +73,10 @@ class Product extends Model
             return $this->image;
         }
 
-        return Storage::disk('public')->url($this->image);
+        // asset() usa el host de la petición actual (127.0.0.1, localhost,
+        // dominio real...), así las imágenes cargan aunque APP_URL no coincida
+        // con la dirección desde la que se visita el sitio.
+        return asset('storage/'.ltrim($this->image, '/'));
     }
 
     /**
@@ -109,7 +113,7 @@ class Product extends Model
 
         $sub = (string) request()->attributes->get('affiliate_sub_id', '');
 
-        $network = app(\App\Services\Affiliate\AffiliateNetworkManager::class)
+        $network = app(AffiliateNetworkManager::class)
             ->resolve($this->external_store);
 
         return $network

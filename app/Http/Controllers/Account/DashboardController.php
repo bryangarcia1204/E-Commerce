@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Account;
 
 use App\Http\Controllers\Controller;
-use App\Models\Order;
+use App\Services\AccountDeletionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rules\Password;
@@ -14,9 +14,9 @@ class DashboardController extends Controller
     {
         $user = $request->user();
 
-        $ordersCount   = $user->orders()->count();
-        $ordersTotal   = (float) $user->orders()->where('status', '!=', 'cancelled')->sum('total');
-        $lastOrder     = $user->orders()->latest()->first();
+        $ordersCount = $user->orders()->count();
+        $ordersTotal = (float) $user->orders()->where('status', '!=', 'cancelled')->sum('total');
+        $lastOrder = $user->orders()->latest()->first();
         $pendingOrders = $user->orders()->where('status', 'pending')->count();
 
         return view('account.dashboard', compact(
@@ -45,8 +45,8 @@ class DashboardController extends Controller
         $user = $request->user();
 
         $data = $request->validate([
-            'name'  => ['required', 'string', 'max:120'],
-            'email' => ['required', 'email', 'max:150', 'unique:users,email,' . $user->id],
+            'name' => ['required', 'string', 'max:120'],
+            'email' => ['required', 'email', 'max:150', 'unique:users,email,'.$user->id],
         ]);
 
         $user->update($data);
@@ -58,7 +58,7 @@ class DashboardController extends Controller
     {
         $data = $request->validate([
             'current_password' => ['required', 'current_password'],
-            'password'         => ['required', 'confirmed', Password::min(8)],
+            'password' => ['required', 'confirmed', Password::min(8)],
         ]);
 
         $request->user()->update([
@@ -67,19 +67,31 @@ class DashboardController extends Controller
 
         return back()->with('success', 'Contraseña actualizada correctamente.');
     }
-    
-    public function destroyAccount(Request $request)
+
+    public function destroyAccount(Request $request, AccountDeletionService $deleter)
     {
         $request->validate([
             'password' => ['required', 'current_password'],
+            // Confirmación tipada: evita borrados accidentales.
+            'confirm' => ['required', 'string', 'in:ELIMINAR'],
+        ], [
+            'confirm.in' => 'Para confirmar, escribe exactamente ELIMINAR.',
+            'confirm.required' => 'Escribe ELIMINAR para confirmar.',
         ]);
 
         $user = $request->user();
         auth()->logout();
-        $user->delete();
+
+        // Borrado conforme a RGPD: datos personales fuera, pedidos
+        // anonimizados (ver AccountDeletionService).
+        $result = $deleter->delete($user);
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+
+        if (! $result['ok']) {
+            return redirect('/')->with('error', 'No se pudo eliminar tu cuenta: '.$result['error'].'. Contacta con soporte.');
+        }
 
         return redirect('/')->with('success', 'Tu cuenta ha sido eliminada.');
     }

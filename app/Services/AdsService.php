@@ -28,16 +28,23 @@ class AdsService
             return null;
         }
 
+        // Se cachean los ATRIBUTOS (array plano), nunca el modelo: con
+        // cache.serializable_classes=false un Ad serializado vuelve como
+        // __PHP_Incomplete_Class y rompe el tipo de retorno (500).
         // Centinela `false` para cache negativa: si la posición no tiene
-        // anuncio, no queremos re-consultar la BD en cada request (el
-        // remember trataría null como miss). flush() invalida por versión.
-        $ad = $this->cache->rememberVersioned(
+        // anuncio, no re-consultamos la BD en cada request (el remember
+        // trataría null como miss). flush() invalida por versión.
+        $attributes = $this->cache->rememberVersioned(
             'ads',
-            'pos:' . $position,
-            fn () => Ad::serving($position)->first() ?? false
+            'pos:'.$position.':v2', // v2: formato array (la v1 guardaba el modelo)
+            fn () => Ad::serving($position)->first()?->getAttributes() ?? false
         );
 
-        return $ad ?: null;
+        if (! is_array($attributes)) {
+            return null;
+        }
+
+        return (new Ad)->newFromBuilder($attributes);
     }
 
     /** Registra una impresión (desde el píxel de tracking). */

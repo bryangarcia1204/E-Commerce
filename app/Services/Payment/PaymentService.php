@@ -7,6 +7,7 @@ use App\Models\PaymentMethod;
 use App\Services\Payment\Contracts\PaymentGateway;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * PaymentService — orquestador del cobro real de pedidos.
@@ -38,12 +39,11 @@ class PaymentService
     /**
      * Cobra un pedido con tarjeta.
      *
-     * @param  Order               $order       Pedido ya creado (se usa su nº
-     *                                          como metadata idempotente).
-     * @param  float               $amountEuros Importe chargeable en euros.
-     * @param  array               $card        number/exp_month/exp_year/cvc/holder.
-     * @param  PaymentMethod|null  $savedMethod Método guardado del usuario.
-     * @return PaymentResult
+     * @param  Order  $order  Pedido ya creado (se usa su nº
+     *                        como metadata idempotente).
+     * @param  float  $amountEuros  Importe chargeable en euros.
+     * @param  array  $card  number/exp_month/exp_year/cvc/holder.
+     * @param  PaymentMethod|null  $savedMethod  Método guardado del usuario.
      */
     public function chargeOrder(
         Order $order,
@@ -64,23 +64,23 @@ class PaymentService
             $savedMethod,
             [
                 'order_number' => $order->number,
-                'order_id'     => (string) $order->id,
-                'user_id'      => (string) $order->user_id,
+                'order_id' => (string) $order->id,
+                'user_id' => (string) $order->user_id,
             ]
         );
 
         if ($result->success) {
             Log::info('Pago con tarjeta aceptado', [
-                'order'         => $order->number,
-                'gateway'       => $this->gateway()->name(),
-                'transaction'   => $result->transactionId,
-                'amount_cents'  => $cents,
+                'order' => $order->number,
+                'gateway' => $this->gateway()->name(),
+                'transaction' => $result->transactionId,
+                'amount_cents' => $cents,
             ]);
         } else {
             Log::warning('Pago con tarjeta rechazado', [
-                'order'    => $order->number,
-                'gateway'  => $this->gateway()->name(),
-                'code'     => $result->errorCode,
+                'order' => $order->number,
+                'gateway' => $this->gateway()->name(),
+                'code' => $result->errorCode,
             ]);
         }
 
@@ -94,7 +94,7 @@ class PaymentService
         bool $makeDefault = false
     ): PaymentMethod {
         $number = preg_replace('/\D+/', '', (string) ($card['number'] ?? ''));
-        $last4  = substr($number, -4);
+        $last4 = substr($number, -4);
         $provider = $this->detectBrand($number);
 
         if ($makeDefault) {
@@ -102,14 +102,14 @@ class PaymentService
         }
 
         return PaymentMethod::create([
-            'user_id'    => $userId,
-            'type'       => PaymentMethod::TYPE_CARD,
-            'provider'   => $provider,
-            'last4'      => $last4 ?: null,
+            'user_id' => $userId,
+            'type' => PaymentMethod::TYPE_CARD,
+            'provider' => $provider,
+            'last4' => $last4 ?: null,
             'expires_at' => sprintf('%02d/%02d', (int) ($card['exp_month'] ?? 1), ((int) ($card['exp_year'] ?? now()->format('y')) % 100)),
             // En Stripe real: pm_/tok_ devuelto por el gateway. En sandbox:
             // token local marcado como demo.
-            'token'      => 'demo_' . \Illuminate\Support\Str::uuid()->toString(),
+            'token' => 'demo_'.Str::uuid()->toString(),
             'is_default' => $makeDefault,
         ]);
     }
@@ -135,6 +135,15 @@ class PaymentService
     private function resolveGateway(): PaymentGateway
     {
         $secret = trim((string) config('services.stripe.secret'));
+        $configured = $secret !== '' && $secret !== 'sk_test_xxx';
+
+        // En producción NUNCA caemos al sandbox: un STRIPE_SECRET olvidado
+        // aceptaría pedidos sin cobrar. Mejor fallar de forma visible.
+        if (! $configured && app()->environment('production')) {
+            throw new \RuntimeException(
+                'STRIPE_SECRET no está configurado: el sandbox está desactivado en producción.'
+            );
+        }
 
         return $secret !== '' && $secret !== 'sk_test_xxx'
             ? app(StripeGateway::class)
@@ -144,13 +153,13 @@ class PaymentService
     private function detectBrand(string $number): string
     {
         return match (true) {
-            str_starts_with($number, '4')                => 'visa',
+            str_starts_with($number, '4') => 'visa',
             str_starts_with($number, '5')
-                || str_starts_with($number, '2')         => 'mastercard',
+                || str_starts_with($number, '2') => 'mastercard',
             str_starts_with($number, '34')
-                || str_starts_with($number, '37')        => 'amex',
-            str_starts_with($number, '6')                => 'maestro',
-            default                                     => 'card',
+                || str_starts_with($number, '37') => 'amex',
+            str_starts_with($number, '6') => 'maestro',
+            default => 'card',
         };
     }
 }

@@ -75,6 +75,13 @@
             @error('password') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
         </div>
 
+        <div>
+            <label class="block text-sm font-semibold mb-1">Escribe <span class="font-mono">ELIMINAR</span> para confirmar</label>
+            <input type="text" name="confirm" required autocomplete="off"
+                class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:border-ink focus:ring-0">
+            @error('confirm') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+        </div>
+
         <button type="submit" class="bg-red-600 text-white rounded-lg px-6 py-2.5 font-semibold hover:bg-red-700">
             Eliminar mi cuenta
         </button>

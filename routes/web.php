@@ -1,16 +1,18 @@
 <?php
 
+use App\Http\Controllers\Account\DashboardController as AccountDashboard;
+use App\Http\Controllers\Account\OrderController as AccountOrderController;
+use App\Http\Controllers\Account\WalletController;
+use App\Http\Controllers\Admin\AdController as AdminAdController;
+use App\Http\Controllers\Admin\AffiliateController as AdminAffiliateController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboard;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Admin\SettlementController as AdminSettlementController;
-use App\Http\Controllers\Admin\AffiliateController as AdminAffiliateController;
-use App\Http\Controllers\Admin\AdController as AdminAdController;
-use App\Http\Controllers\Account\DashboardController as AccountDashboard;
-use App\Http\Controllers\Account\OrderController as AccountOrderController;
 use App\Http\Controllers\Admin\WalletController as AdminWalletController;
 use App\Http\Controllers\AdTrackingController;
 use App\Http\Controllers\AffiliateRedirectController;
+use App\Http\Controllers\AffiliateWebhookController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\ContactController;
@@ -19,11 +21,10 @@ use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PageController;
 use App\Http\Controllers\PaymentMethodController;
 use App\Http\Controllers\ProductController;
-use App\Http\Controllers\Account\WalletController;
-use App\Http\Controllers\WishlistController;
+use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\StripeWebhookController;
+use App\Http\Controllers\WishlistController;
 use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\AffiliateWebhookController;
 
 /*
 |--------------------------------------------------------------------------
@@ -31,11 +32,13 @@ use App\Http\Controllers\AffiliateWebhookController;
 |--------------------------------------------------------------------------
 */
 Route::post('/webhooks/affiliate/{network}', [AffiliateWebhookController::class, 'handle'])
+    ->middleware('throttle:webhooks')
     ->name('affiliate.webhook');
 
 // Pasarela de pago: confirma pagos asíncronos (3D Secure, reintentos).
 // La firma HMAC (Stripe-Signature) se verifica dentro del controlador.
 Route::post('/webhooks/stripe', [StripeWebhookController::class, 'handle'])
+    ->middleware('throttle:webhooks')
     ->name('stripe.webhook');
 
 /*
@@ -56,6 +59,7 @@ Route::get('/ads/impression/{ad}', [AdTrackingController::class, 'impression'])
 |--------------------------------------------------------------------------
 */
 Route::get('/', [HomeController::class, 'index'])->name('home');
+Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 
 // Catálogo: hot paths cacheados en Redis + throttle:storefront (120/min,
 // contador en Redis) para mitigar scrapers que saturen el catálogo.
@@ -91,7 +95,7 @@ Route::name('pages.')->group(function () {
 // Contacto: el GET es público, el POST va con throttle:web anti-spam.
 Route::get('/contacto', [ContactController::class, 'create'])->name('pages.contacto');
 Route::post('/contacto', [ContactController::class, 'store'])
-    ->middleware('throttle:web')
+    ->middleware('throttle:contact')
     ->name('contacto.store');
 
 /*
@@ -211,6 +215,6 @@ Route::middleware('auth')->prefix('cuenta')->name('account.')->group(function ()
     Route::patch('/perfil/password', [AccountDashboard::class, 'updatePassword'])->name('password.update');
     Route::delete('/perfil', [AccountDashboard::class, 'destroyAccount'])->middleware('auth')->name('profile.destroy');
     Route::get('/billetera', [WalletController::class, 'index'])->name('wallet.index');
-    });
+});
 
 require __DIR__.'/auth.php';

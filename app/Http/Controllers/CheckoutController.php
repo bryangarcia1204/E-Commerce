@@ -12,9 +12,9 @@ use App\Services\CartService;
 use App\Services\Payment\PaymentService;
 use App\Services\SettlementService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use App\Services\WalletService;
 
 class CheckoutController extends Controller
 {
@@ -43,17 +43,17 @@ class CheckoutController extends Controller
         // Pre-poblamos los datos del formulario desde el perfil del usuario
         // para acelerar la compra (el usuario puede editar sobre la marcha).
         $defaults = [
-            'customer_name'    => old('customer_name', $user->name),
-            'customer_email'   => old('customer_email', $user->email),
-            'customer_phone'   => old('customer_phone', $user->phone ?? ''),
+            'customer_name' => old('customer_name', $user->name),
+            'customer_email' => old('customer_email', $user->email),
+            'customer_phone' => old('customer_phone', $user->phone ?? ''),
             'shipping_address' => old('shipping_address', $user->default_shipping_address ?? ''),
-            'payment_method'   => old('payment_method', $user->preferred_payment_method ?? User::PAYMENT_CARD),
+            'payment_method' => old('payment_method', $user->preferred_payment_method ?? User::PAYMENT_CARD),
         ];
 
         // Cargamos los productos del carrito para detectar cuáles son
         // dropshipping (necesario para el aviso y los botones de tienda).
         $productIds = array_column($this->cart->content(), 'id');
-        $products   = Product::whereIn('id', $productIds)->get()->keyBy('id');
+        $products = Product::whereIn('id', $productIds)->get()->keyBy('id');
 
         $hasDropshipping = $products->contains(fn ($p) => $p->is_dropshipping);
 
@@ -66,16 +66,16 @@ class CheckoutController extends Controller
         $chargeable = $this->chargeableFor($this->cart->content(), $products);
 
         return view('checkout.index', [
-            'items'         => $this->cart->content(),
-            'subtotal'      => $this->cart->subtotal(),
-            'shipping'      => $this->cart->shipping(),
-            'total'         => $this->cart->total(),
-            'chargeable'    => $chargeable,
-            'defaults'      => $defaults,
-            'user'          => $user,
-            'savedMethods'  => $savedMethods,
-            'isSandbox'     => $this->payments->isSandbox(),
-            'products'      => $products,
+            'items' => $this->cart->content(),
+            'subtotal' => $this->cart->subtotal(),
+            'shipping' => $this->cart->shipping(),
+            'total' => $this->cart->total(),
+            'chargeable' => $chargeable,
+            'defaults' => $defaults,
+            'user' => $user,
+            'savedMethods' => $savedMethods,
+            'isSandbox' => $this->payments->isSandbox(),
+            'products' => $products,
             'hasDropshipping' => $hasDropshipping,
         ]);
     }
@@ -95,19 +95,19 @@ class CheckoutController extends Controller
         $paymentMethods = [User::PAYMENT_CARD, User::PAYMENT_PAYPAL, User::PAYMENT_WALLET, User::PAYMENT_COD];
 
         $data = $request->validate([
-            'customer_name'    => ['required', 'string', 'max:120'],
-            'customer_email'   => ['required', 'email', 'max:150'],
-            'customer_phone'   => ['nullable', 'string', 'max:30'],
+            'customer_name' => ['required', 'string', 'max:120'],
+            'customer_email' => ['required', 'email', 'max:150'],
+            'customer_phone' => ['nullable', 'string', 'max:30'],
             'shipping_address' => ['required', 'string', 'max:500'],
-            'payment_method'   => ['required', 'string', 'in:'.implode(',', $paymentMethods)],
+            'payment_method' => ['required', 'string', 'in:'.implode(',', $paymentMethods)],
             'saved_payment_method_id' => ['nullable', 'integer', 'exists:payment_methods,id'],
             // Tarjeta nueva (sólo si paga con tarjeta sin método guardado).
-            'card_holder'   => ['nullable', 'required_with:card_number', 'string', 'max:120'],
-            'card_number'   => ['nullable', 'string', 'max:25', 'regex:/^[\d\s]{13,25}$/'],
-            'card_exp_month'=> ['nullable', 'required_with:card_number', 'integer', 'between:1,12'],
+            'card_holder' => ['nullable', 'required_with:card_number', 'string', 'max:120'],
+            'card_number' => ['nullable', 'string', 'max:25', 'regex:/^[\d\s]{13,25}$/'],
+            'card_exp_month' => ['nullable', 'required_with:card_number', 'integer', 'between:1,12'],
             'card_exp_year' => ['nullable', 'required_with:card_number', 'integer', 'min:24', 'max:2100'],
-            'card_cvc'      => ['nullable', 'required_with:card_number', 'string', 'digits_between:3,4'],
-            'save_card'     => ['nullable', 'boolean'],
+            'card_cvc' => ['nullable', 'required_with:card_number', 'string', 'digits_between:3,4'],
+            'save_card' => ['nullable', 'boolean'],
         ]);
 
         // El saved_payment_method_id debe pertenecer al usuario (anti IDOR).
@@ -119,32 +119,23 @@ class CheckoutController extends Controller
             }
         }
 
-        // Si paga con tarjeta: o método guardado o tarjeta nueva completa.
-        if ($data['payment_method'] === User::PAYMENT_CARD
-            && ! $savedPm
-            && empty($data['card_number'])) {
-            return back()
-                ->with('error', 'Introduce los datos de tu tarjeta o selecciona una tarjeta guardada.')
-                ->withInput();
-        }
-
         $this->cart->sync();
 
         if ($this->cart->isEmpty()) {
             return back()->with('error', 'Algunos productos ya no están disponibles. Revisa tu carrito.')->withInput();
         }
 
-        $items    = $this->cart->content();
+        $items = $this->cart->content();
         $subtotal = $this->cart->subtotal();
         $shipping = $this->cart->shipping();
-        $total    = $this->cart->total();
+        $total = $this->cart->total();
 
         $productIds = array_column($items, 'id');
-        $products   = Product::whereIn('id', $productIds)->get()->keyBy('id');
+        $products = Product::whereIn('id', $productIds)->get()->keyBy('id');
 
         // Separar productos propios vs dropshipping.
-        $ownSubtotal     = 0.0;
-        $marginTotal     = 0.0;
+        $ownSubtotal = 0.0;
+        $marginTotal = 0.0;
         $commissionTotal = 0.0;
         $payableSupplier = 0.0;
 
@@ -152,8 +143,9 @@ class CheckoutController extends Controller
             $p = $products->get($item['id']);
 
             if ($p && $p->is_dropshipping) {
-                $marginTotal     += $p->unit_profit * $item['quantity'];
+                $marginTotal += $p->unit_profit * $item['quantity'];
                 $commissionTotal += $p->unit_commission * $item['quantity'];
+
                 continue;
             }
 
@@ -171,9 +163,22 @@ class CheckoutController extends Controller
         // (Dropshipping lo paga el usuario en la tienda externa.)
         $chargeable = round($ownSubtotal + $shipping, 2);
 
+        // Si paga con tarjeta y hay algo que cobrar: o método guardado o
+        // tarjeta nueva completa. Un carrito 100% dropshipping (importe 0)
+        // no necesita tarjeta: se paga en la tienda externa.
+        if ($data['payment_method'] === User::PAYMENT_CARD
+            && $chargeable > 0
+            && ! $savedPm
+            && empty($data['card_number'])) {
+            return back()
+                ->with('error', 'Introduce los datos de tu tarjeta o selecciona una tarjeta guardada.')
+                ->withInput();
+        }
+
         // Check rápido de saldo. El débito real se hará dentro de la transacción.
         if ($data['payment_method'] === User::PAYMENT_WALLET && ! $user->canAffordWithWallet($chargeable)) {
             $faltan = max(0, $chargeable - $user->wallet_balance);
+
             return back()
                 ->with('error', 'Saldo insuficiente en tu billetera. Faltan '.number_format($faltan, 2, ',', '.').' €.')
                 ->withInput();
@@ -188,9 +193,9 @@ class CheckoutController extends Controller
             User::PAYMENT_WALLET => Order::PAYMENT_PAID,
             // Tarjeta: pendiente hasta confirmar el cobro. Si el importe a
             // cobrar es 0 (carrito 100% dropshipping) no hay nada que cobrar.
-            User::PAYMENT_CARD   => $chargeable > 0 ? Order::PAYMENT_PENDING : Order::PAYMENT_PAID,
-            User::PAYMENT_COD    => Order::PAYMENT_PENDING,
-            default              => Order::PAYMENT_PENDING, // PayPal: pendiente de confirmación
+            User::PAYMENT_CARD => $chargeable > 0 ? Order::PAYMENT_PENDING : Order::PAYMENT_PAID,
+            User::PAYMENT_COD => Order::PAYMENT_PENDING,
+            default => Order::PAYMENT_PENDING, // PayPal: pendiente de confirmación
         };
 
         try {
@@ -200,20 +205,20 @@ class CheckoutController extends Controller
                 $chargeable, $paymentStatus, $payableSupplier
             ) {
                 $order = Order::create([
-                    'user_id'           => $user->id,
+                    'user_id' => $user->id,
                     'payment_method_id' => $savedPm?->id,
-                    'customer_name'     => $data['customer_name'],
-                    'customer_email'    => $data['customer_email'],
-                    'customer_phone'    => $data['customer_phone'] ?? null,
-                    'shipping_address'  => $data['shipping_address'],
-                    'payment_method'    => $data['payment_method'],
-                    'payment_status'    => $paymentStatus,
-                    'status'            => Order::STATUS_PENDING,
-                    'subtotal'          => $subtotal,
-                    'shipping'          => $shipping,
-                    'total'             => $total,
-                    'margin_total'      => $marginTotal,
-                    'commission_total'  => $commissionTotal,
+                    'customer_name' => $data['customer_name'],
+                    'customer_email' => $data['customer_email'],
+                    'customer_phone' => $data['customer_phone'] ?? null,
+                    'shipping_address' => $data['shipping_address'],
+                    'payment_method' => $data['payment_method'],
+                    'payment_status' => $paymentStatus,
+                    'status' => Order::STATUS_PENDING,
+                    'subtotal' => $subtotal,
+                    'shipping' => $shipping,
+                    'total' => $total,
+                    'margin_total' => $marginTotal,
+                    'commission_total' => $commissionTotal,
                 ]);
 
                 foreach ($items as $item) {
@@ -221,12 +226,13 @@ class CheckoutController extends Controller
 
                     if ($p && $p->is_dropshipping) {
                         $order->items()->create([
-                            'product_id'   => $item['id'],
+                            'product_id' => $item['id'],
                             'product_name' => $item['name'],
-                            'price'        => $item['price'],
-                            'quantity'     => $item['quantity'],
-                            'total'        => $item['price'] * $item['quantity'],
+                            'price' => $item['price'],
+                            'quantity' => $item['quantity'],
+                            'total' => $item['price'] * $item['quantity'],
                         ]);
+
                         continue;
                     }
 
@@ -245,11 +251,11 @@ class CheckoutController extends Controller
                     }
 
                     $order->items()->create([
-                        'product_id'   => $item['id'],
+                        'product_id' => $item['id'],
                         'product_name' => $item['name'],
-                        'price'        => $item['price'],
-                        'quantity'     => $item['quantity'],
-                        'total'        => $item['price'] * $item['quantity'],
+                        'price' => $item['price'],
+                        'quantity' => $item['quantity'],
+                        'total' => $item['price'] * $item['quantity'],
                     ]);
                 }
 
@@ -273,16 +279,17 @@ class CheckoutController extends Controller
                 // rechaza, el pedido se cancela abajo y el asiento se
                 // queda como pendiente anulado por el estado del pedido.
                 $this->settlements->createForOrder($order, [
-                    'chargeable'       => $chargeable,
+                    'chargeable' => $chargeable,
                     'commission_total' => $commissionTotal,
                     'payable_supplier' => $payableSupplier,
-                    'paid_upfront'     => $data['payment_method'] === User::PAYMENT_WALLET,
+                    'paid_upfront' => $data['payment_method'] === User::PAYMENT_WALLET,
                 ]);
 
                 return $order;
             });
         } catch (\RuntimeException $e) {
             Log::warning('Checkout rechazado: '.$e->getMessage());
+
             return back()->with('error', $e->getMessage())->withInput();
         }
 
@@ -295,11 +302,11 @@ class CheckoutController extends Controller
                 $order,
                 $chargeable,
                 [
-                    'holder'    => $data['card_holder'] ?? null,
-                    'number'    => $data['card_number'] ?? null,
+                    'holder' => $data['card_holder'] ?? null,
+                    'number' => $data['card_number'] ?? null,
                     'exp_month' => $data['card_exp_month'] ?? null,
-                    'exp_year'  => $data['card_exp_year'] ?? null,
-                    'cvc'       => $data['card_cvc'] ?? null,
+                    'exp_year' => $data['card_exp_year'] ?? null,
+                    'cvc' => $data['card_cvc'] ?? null,
                 ],
                 savedMethod: ($savedPm?->type === PaymentMethod::TYPE_CARD) ? $savedPm : null,
             );
@@ -316,11 +323,12 @@ class CheckoutController extends Controller
             // (la usará el webhook de Stripe si la confirmación es asíncrona).
             $order->update([
                 'payment_status' => Order::PAYMENT_PAID,
-                'external_refs'  => [
+                'payment_intent_id' => $cardResult->transactionId,
+                'external_refs' => [
                     'payment' => [
-                        'gateway'        => $this->payments->gateway()->name(),
+                        'gateway' => $this->payments->gateway()->name(),
                         'transaction_id' => $cardResult->transactionId,
-                        'amount'         => $chargeable,
+                        'amount' => $chargeable,
                     ],
                 ],
             ]);
@@ -334,9 +342,9 @@ class CheckoutController extends Controller
                     $this->payments->storeCardMethod(
                         $user->id,
                         [
-                            'number'    => $data['card_number'],
+                            'number' => $data['card_number'],
                             'exp_month' => $data['card_exp_month'],
-                            'exp_year'  => $data['card_exp_year'],
+                            'exp_year' => $data['card_exp_year'],
                         ],
                         makeDefault: ! $savedPm,
                     );
@@ -363,7 +371,7 @@ class CheckoutController extends Controller
         }
 
         return redirect()->route('checkout.success', $order)
-                        ->with('success', '¡Pedido registrado! Te hemos enviado un email con el resumen.');
+            ->with('success', '¡Pedido registrado! Te hemos enviado un email con el resumen.');
     }
 
     public function success(Request $request, Order $order)
@@ -383,7 +391,7 @@ class CheckoutController extends Controller
      * Importe que cobra MODA: productos propios + envío (el dropshipping
      * se paga en la tienda externa). Se usa en la vista y en el cobro.
      */
-    private function chargeableFor(array $items, \Illuminate\Support\Collection $products): float
+    private function chargeableFor(array $items, Collection $products): float
     {
         $ownSubtotal = 0.0;
 
@@ -405,7 +413,7 @@ class CheckoutController extends Controller
      * stock decrementado. El pedido queda visible (cancelado / pago
      * fallido) para auditoría, sin cobrar nada al cliente.
      */
-    private function failOrder(Order $order, \Illuminate\Support\Collection $products): void
+    private function failOrder(Order $order, Collection $products): void
     {
         try {
             DB::transaction(function () use ($order, $products) {
@@ -421,7 +429,7 @@ class CheckoutController extends Controller
                 }
 
                 $order->update([
-                    'status'         => Order::STATUS_CANCELLED,
+                    'status' => Order::STATUS_CANCELLED,
                     'payment_status' => Order::PAYMENT_FAILED,
                 ]);
             });

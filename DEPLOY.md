@@ -60,6 +60,10 @@ $EDITOR .env
 - [ ] `CACHE_STORE=database` (o `redis`)
 - [ ] `SESSION_DRIVER=database` (o `redis`)
 - [ ] `SESSION_SECURE_COOKIE=true`
+- [ ] `STRIPE_KEY`, `STRIPE_SECRET` y `STRIPE_WEBHOOK_SECRET` reales (en producción la app **no arranca el cobro** sin `STRIPE_SECRET`: el sandbox está desactivado)
+- [ ] `TRUSTED_PROXIES=` con la IP del balanceador/CDN (o `*` si no tiene IP fija)
+- [ ] `CSP_MODE=enforce` y `CSP_EXTRA_SCRIPT=` con el dominio del script de anuncios, si lo usas
+- [ ] `LOG_STACK=daily`
 - [ ] `QUEUE_CONNECTION=database` (para emails asíncronos)
 - [ ] `MAIL_*` con un SMTP real (Mailgun, SES, Sendgrid, etc.)
 - [ ] `SANCTUM_STATEFUL_DOMAINS=tudominio.com`
@@ -223,8 +227,9 @@ stopwaitsecs=3600
 sudo supervisorctl reread && sudo supervisorctl update && sudo supervisorctl start moda-worker:*
 ```
 
-Si más adelante añades tareas programadas (limpieza de carritos, sincronización
-de stock, etc.), añade al crontab del usuario web:
+El scheduler ya está definido en `routes/console.php` (`cache:warm`,
+`cache:external-products`, `scrape:news`, limpieza de `failed_jobs`,
+`model:prune` y tokens Sanctum). Solo falta la entrada de cron del usuario web:
 
 ```cron
 * * * * * cd /var/www/moda && php artisan schedule:run >> /dev/null 2>&1

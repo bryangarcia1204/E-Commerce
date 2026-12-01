@@ -82,6 +82,19 @@ class AccountDeletionService
                 DB::table('payment_methods')->where('user_id', $userId)->delete();
                 DB::table('wallet_transactions')->where('user_id', $userId)->delete();
 
+                // 7a) Billetera actual (wallets + wallet_entries): wallet_entries
+                //    tiene FK restrictOnDelete hacia wallets, así que hay que
+                //    vaciar el ledger antes; si no, el borrado del usuario falla
+                //    para cualquiera que haya tenido movimientos.
+                $walletIds = DB::table('wallets')->where('user_id', $userId)->pluck('id');
+                $walletEntriesCount = $walletIds->isEmpty()
+                    ? 0
+                    : DB::table('wallet_entries')->whereIn('wallet_id', $walletIds)->count();
+                if ($walletIds->isNotEmpty()) {
+                    DB::table('wallet_entries')->whereIn('wallet_id', $walletIds)->delete();
+                    DB::table('wallets')->whereIn('id', $walletIds)->delete();
+                }
+
                 // 7b) Carrito persistente del usuario (carts + cart_items).
                 //    Estado pre-compra, sin valor contable: borrado físico.
                 $cartId = DB::table('carts')->where('user_id', $userId)->value('id');
@@ -117,6 +130,7 @@ class AccountDeletionService
                     'ip' => request()?->ip(),
                     'payment_methods_deleted' => $paymentsCount,
                     'wallet_transactions_deleted' => $walletCount,
+                    'wallet_entries_deleted' => $walletEntriesCount,
                     'cart_deleted' => $cartId !== null,
                     'wishlist_deleted' => $wishlistCount,
                     'settlements_anonymized' => $settlementsCount,

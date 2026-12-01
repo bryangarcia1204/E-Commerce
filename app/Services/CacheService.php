@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\URL;
 
 /**
  * CacheService — capa de caché Redis para las "peticiones muy seguidas".
@@ -27,15 +29,21 @@ use Illuminate\Support\Facades\Log;
  */
 class CacheService
 {
+    /** Host marcador con el que se renderizan los fragmentos HTML cacheados. */
+    private const HOST_PLACEHOLDER = '__APP_HOST__';
+
+    /** Profundidad de renders anidados con host marcador. */
+    private static int $renderDepth = 0;
+
     /** TTL por defecto por namespace (segundos). Resuelven a config/dropship.php
      *  con estos valores como fallback si la config no está publicada. */
     private const DEFAULT_TTL = [
-        'catalog'   => 600,   // 10 min — listados y detalle de producto
-        'home'      => 600,   // 10 min — bloques de la home
-        'news'      => 900,   // 15 min — feed de novedades
+        'catalog' => 600,   // 10 min — listados y detalle de producto
+        'home' => 600,   // 10 min — bloques de la home
+        'news' => 900,   // 15 min — feed de novedades
         'dashboard' => 60,    // 1 min  — agregados admin
-        'cart'      => 30,    // 30 s   — conteo del carrito por usuario
-        'ads'       => 300,   // 5 min  — anuncio activo por posición
+        'cart' => 30,    // 30 s   — conteo del carrito por usuario
+        'ads' => 300,   // 5 min  — anuncio activo por posición
     ];
 
     public function __construct(private ?string $store = null) {}
@@ -43,21 +51,71 @@ class CacheService
     /**
      * Recuerda un valor bajo una clave versionada del namespace.
      *
-     * @param string  $namespace catalog|home|news|dashboard
-     * @param string  $suffix    parte variable de la clave (slug, hash de filtros...)
-     * @param \Closure $callback fuente del dato si hay miss
+     * @param  string  $namespace  catalog|home|news|dashboard
+     * @param  string  $suffix  parte variable de la clave (slug, hash de filtros...)
+     * @param  \Closure  $callback  fuente del dato si hay miss
      */
     public function rememberVersioned(string $namespace, string $suffix, \Closure $callback): mixed
     {
         $key = $this->versionedKey($namespace, $suffix);
         $ttl = (int) (config("dropship.hot_path_ttl.{$namespace}") ?? self::DEFAULT_TTL[$namespace] ?? 300);
 
+        // Los fragmentos HTML cacheados llevan URLs absolutas (route(), asset()).
+        // Si se renderizaran con el host de la primera petición (127.0.0.1,
+        // localhost, un túnel...), se servirían a TODOS los hosts con esos
+        // enlaces. Se renderizan con un host marcador y se sustituye por el
+        // host de la petición actual en cada lectura (hit o miss).
+        // Reentrante: un fragmento puede contener otros cacheados (p. ej. los
+        // anuncios dentro de la home). Solo el nivel más externo fija y
+        // restablece la URL raíz; si no, el `finally` interior la borraría a
+        // mitad del render exterior y las URLs siguientes saldrían con el
+        // host real.
+        $render = function () use ($callback) {
+            if (self::$renderDepth++ === 0) {
+                URL::forceRootUrl('http://'.self::HOST_PLACEHOLDER);
+
+                // El paginador no usa el generador de URLs: toma request()->url().
+                Paginator::currentPathResolver(
+                    fn () => 'http://'.self::HOST_PLACEHOLDER.'/'.ltrim(request()->path(), '/')
+                );
+            }
+
+            try {
+                return $callback();
+            } finally {
+                if (--self::$renderDepth === 0) {
+                    URL::forceRootUrl(null);
+
+                    // Mismo resolvedor por defecto que registra Laravel.
+                    Paginator::currentPathResolver(fn () => app('request')->url());
+                }
+            }
+        };
+
         try {
-            return Cache::store($this->store())->remember($key, $ttl, $callback);
+            $value = Cache::store($this->store())->remember($key, $ttl, $render);
         } catch (\Throwable $e) {
             Log::warning("Cache miss (Redis unavailable) namespace={$namespace} key={$key}: {$e->getMessage()}");
-            return $callback();
+            $value = $render();
         }
+
+        return is_string($value) ? $this->restoreHost($value) : $value;
+    }
+
+    /** Sustituye el host marcador por el de la petición actual (esquema + host + puerto). */
+    private function restoreHost(string $html): string
+    {
+        $root = request()->getSchemeAndHttpHost();
+        $escaped = str_replace('/', '\\/', $root);
+
+        return str_replace(
+            [
+                'http://'.self::HOST_PLACEHOLDER, 'https://'.self::HOST_PLACEHOLDER,
+                'http:\\/\\/'.self::HOST_PLACEHOLDER, 'https:\\/\\/'.self::HOST_PLACEHOLDER,
+            ],
+            [$root, $root, $escaped, $escaped],
+            $html
+        );
     }
 
     /**
@@ -88,6 +146,7 @@ class CacheService
             return Cache::store($this->store())->remember($key, $ttl, $callback);
         } catch (\Throwable $e) {
             Log::warning("Cache miss (Redis unavailable) key={$key}: {$e->getMessage()}");
+
             return $callback();
         }
     }
@@ -141,7 +200,7 @@ class CacheService
         // encontraría corazones hasta expirar el TTL. Al pasar a :s3: las
         // entradas s2 quedan huérfanas y expiran → migración self-healing.
         // Subir este valor si vuelve a cambiar el formato del valor cacheado.
-        return "{$namespace}:v{$version}:s3:" . preg_replace('/[^a-zA-Z0-9_.\-:]/', '', $suffix);
+        return "{$namespace}:v{$version}:s3:".preg_replace('/[^a-zA-Z0-9_.\-:]/', '', $suffix);
     }
 
     private function store(): ?string

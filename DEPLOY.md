@@ -60,6 +60,10 @@ $EDITOR .env
 - [ ] `CACHE_STORE=database` (o `redis`)
 - [ ] `SESSION_DRIVER=database` (o `redis`)
 - [ ] `SESSION_SECURE_COOKIE=true`
+- [ ] `STRIPE_KEY`, `STRIPE_SECRET` y `STRIPE_WEBHOOK_SECRET` reales (en producción la app **no arranca el cobro** sin `STRIPE_SECRET`: el sandbox está desactivado)
+- [ ] `TRUSTED_PROXIES=` con la IP del balanceador/CDN (o `*` si no tiene IP fija)
+- [ ] `CSP_MODE=enforce` y `CSP_EXTRA_SCRIPT=` con el dominio del script de anuncios, si lo usas
+- [ ] `LOG_STACK=daily`
 - [ ] `QUEUE_CONNECTION=database` (para emails asíncronos)
 - [ ] `MAIL_*` con un SMTP real (Mailgun, SES, Sendgrid, etc.)
 - [ ] `SANCTUM_STATEFUL_DOMAINS=tudominio.com`
@@ -89,6 +93,10 @@ sin el cual las imágenes subidas desde el admin no se ven.
 php artisan migrate --force
 ```
 
+La iteración de 2026-11-25 añade dos migraciones:
+`fix_affiliate_clicks_columns` (fix del registro de clics de afiliación)
+y `create_ads_table` (sistema de anuncios). No requieren datos previos.
+
 Para crear el usuario admin:
 
 ```bash
@@ -99,6 +107,25 @@ php artisan db:seed --class=AdminUserSeeder
 
 **No ejecutes `db:seed --class=ProductSeeder` en producción** salvo que
 quieras datos demo. Esos seeders son para desarrollo.
+
+**Anuncios (ads):** el sistema viene desactivado por seguridad vía
+`ADS_ENABLED=false`. Para activarlo:
+
+```bash
+# .env
+ADS_ENABLED=true
+php artisan db:seed --class=AdSeeder   # banners de ejemplo en posiciones
+php artisan optimize:clear             # refresca caché de config/vistas
+# Gestionarlos después en /admin/anuncios
+```
+
+**Pasarela de pago (tarjeta):** sin `STRIPE_SECRET` el checkout usa el
+SandboxGateway (sin cargo real; tarjetas de test de Stripe: 4242… éxito,
+4000…0002 rechazada, 4000…9995 sin fondos). Con claves reales se usa la
+API REST de Stripe automáticamente. Registra también el webhook
+`https://tudominio.com/webhooks/stripe` en el panel de Stripe con el
+evento `payment_intent.succeeded` (y `payment_intent.payment_failed`) y
+copia su secreto a `STRIPE_WEBHOOK_SECRET`.
 
 ---
 
@@ -200,8 +227,9 @@ stopwaitsecs=3600
 sudo supervisorctl reread && sudo supervisorctl update && sudo supervisorctl start moda-worker:*
 ```
 
-Si más adelante añades tareas programadas (limpieza de carritos, sincronización
-de stock, etc.), añade al crontab del usuario web:
+El scheduler ya está definido en `routes/console.php` (`cache:warm`,
+`cache:external-products`, `scrape:news`, limpieza de `failed_jobs`,
+`model:prune` y tokens Sanctum). Solo falta la entrada de cron del usuario web:
 
 ```cron
 * * * * * cd /var/www/moda && php artisan schedule:run >> /dev/null 2>&1

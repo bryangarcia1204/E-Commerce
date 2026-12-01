@@ -11,5 +11,5 @@ Disallow: /profile
 Disallow: /password-reset
 Disallow: /api
 
-# Sitemap (publicarlo cuando exista)
-# Sitemap: https://tudominio.com/sitemap.xml
+# Sitemap (sustituye tudominio.com por tu dominio real al desplegar)
+Sitemap: https://tudominio.com/sitemap.xml

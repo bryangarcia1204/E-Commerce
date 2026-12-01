@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Affiliate\AffiliateNetworkManager;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -24,15 +25,15 @@ class Product extends Model
     ];
 
     protected $casts = [
-        'price'           => 'decimal:2',
-        'discount_price'  => 'decimal:2',
-        'cost_price'      => 'decimal:2',
+        'price' => 'decimal:2',
+        'discount_price' => 'decimal:2',
+        'cost_price' => 'decimal:2',
         'commission_rate' => 'decimal:2',
-        'stock'           => 'integer',
-        'is_active'       => 'boolean',
-        'is_featured'     => 'boolean',
+        'stock' => 'integer',
+        'is_active' => 'boolean',
+        'is_featured' => 'boolean',
         'is_dropshipping' => 'boolean',
-        'deleted_at'      => 'datetime',
+        'deleted_at' => 'datetime',
     ];
 
     public function category(): BelongsTo
@@ -72,7 +73,10 @@ class Product extends Model
             return $this->image;
         }
 
-        return Storage::disk('public')->url($this->image);
+        // asset() usa el host de la petición actual (127.0.0.1, localhost,
+        // dominio real...), así las imágenes cargan aunque APP_URL no coincida
+        // con la dirección desde la que se visita el sitio.
+        return asset('storage/'.ltrim($this->image, '/'));
     }
 
     /**
@@ -93,9 +97,13 @@ class Product extends Model
     }
 
     /**
-     * URL de afiliado: external_url con el tag de afiliado inyectado como
-     * query string. Si no hay external_url ni tag, devuelve la URL interna
-     * del producto. Esto es lo que se usa en el botón "Comprar en {tienda}".
+     * URL de afiliado: external_url con el tag de afiliado y el sub_id del
+     * click inyectados como query string. La construcción la hace la red
+     * correspondiente vía AffiliateNetworkManager (case-insensitive: en BD
+     * el external_store se guarda en minúsculas, pero aquí entran 'Amazon',
+     * 'shein', etc.). Si no hay external_url devuelve la URL interna del
+     * producto. El sub_id lo inyecta AffiliateRedirectController en los
+     * attributes de la request ANTES de llamar aquí.
      */
     public function getAffiliateUrlAttribute(): string
     {
@@ -103,23 +111,14 @@ class Product extends Model
             return route('products.show', $this);
         }
 
-        if (! $this->affiliate_tag) {
-            return $this->external_url;
-        }
+        $sub = (string) request()->attributes->get('affiliate_sub_id', '');
 
-        $sep = str_contains($this->external_url, '?') ? '&' : '?';
+        $network = app(AffiliateNetworkManager::class)
+            ->resolve($this->external_store);
 
-        // Cada tienda usa su propio parámetro de afiliado; mapeamos los
-        // conocidos y, por defecto, usamos ?affid=. Esto evita hardcodear
-        // el parámetro de una sola plataforma.
-        $param = match ($this->external_store) {
-            'amazon'      => 'tag',
-            'aliexpress'  => 'aff_fcid',
-            'shein'       => 'url_from',
-            default       => 'affid',
-        };
-
-        return $this->external_url.$sep.http_build_query([$param => $this->affiliate_tag]);
+        return $network
+            ? $network->buildAffiliateUrl($this->external_url, $this->affiliate_tag, $sub)
+            : $this->external_url;
     }
 
     /**
